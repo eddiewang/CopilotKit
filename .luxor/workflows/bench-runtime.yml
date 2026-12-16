@@ -1,0 +1,131 @@
+name: Bench / CopilotKit Runtime (Luxor CI)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_sha:
+        description: "Exact CopilotKit/CopilotKit 40-char commit SHA to replay"
+        required: true
+        type: string
+        default: "1804217cbf981a0de881d6c59b4f8586f4746d29"
+      runner:
+        description: "Runner label (default luxor-ubuntu-medium-4c-8g to match depot-ubuntu-24.04-4)"
+        required: true
+        type: string
+        default: "luxor-ubuntu-medium-4c-8g"
+      run_label:
+        description: "Optional tag for report grouping"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  node:
+    name: "runtime / node"
+    runs-on: luxor-ubuntu-medium-4c-8g
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: CopilotKit/CopilotKit
+          ref: ${{ inputs.target_sha }}
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Use Node.js 22.x
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.x"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Configure Nx Cloud environment
+        run: |
+          {
+            echo "NX_CI_EXECUTION_ID=${{ github.run_id }}-${{ github.run_attempt }}-integration-node"
+            echo "NX_CLOUD_NO_TIMEOUTS=true"
+            echo "NX_CLOUD_DISTRIBUTED_EXECUTION=false"
+            echo "NX_NO_CLOUD=true"
+          } >> "$GITHUB_ENV"
+
+      - name: Build runtime
+        run: pnpm nx run @copilotkit/runtime:build
+
+      - name: Run Node.js server integration tests
+        working-directory: packages/runtime
+        run: pnpm exec vitest run src/v2/runtime/__tests__/integration/node-servers.integration.test.ts
+
+      - name: Print benchmark telemetry
+        if: always()
+        env:
+          INPUT_RUNNER: luxor-ubuntu-medium-4c-8g
+          INPUT_TARGET_SHA: ${{ inputs.target_sha }}
+          INPUT_RUN_LABEL: ${{ inputs.run_label }}
+        run: |
+          cpu_model=$(awk -F': ' '/^model name/ {print $2; exit}' /proc/cpuinfo | tr -d '"')
+          printf 'LUXOR_BENCH_META={"suite":"runtime","job":"node","runner":"%s","target_sha":"%s","run_label":"%s","cpus":%s,"cpu_model":"%s"}\n' \
+            "$INPUT_RUNNER" "$INPUT_TARGET_SHA" "$INPUT_RUN_LABEL" "$(nproc)" "$cpu_model"
+
+  bun:
+    name: "runtime / bun"
+    runs-on: luxor-ubuntu-medium-4c-8g
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: CopilotKit/CopilotKit
+          ref: ${{ inputs.target_sha }}
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Use Node.js 22.x
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.x"
+          cache: "pnpm"
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Configure Nx Cloud environment
+        run: |
+          {
+            echo "NX_CI_EXECUTION_ID=${{ github.run_id }}-${{ github.run_attempt }}-integration-bun"
+            echo "NX_CLOUD_NO_TIMEOUTS=true"
+            echo "NX_CLOUD_DISTRIBUTED_EXECUTION=false"
+            echo "NX_NO_CLOUD=true"
+          } >> "$GITHUB_ENV"
+
+      - name: Build runtime
+        run: pnpm nx run @copilotkit/runtime:build
+
+      - name: Run Bun server integration tests
+        working-directory: packages/runtime
+        run: bun test src/v2/runtime/__tests__/integration/bun/bun-servers.integration.test.ts
+
+      - name: Print benchmark telemetry
+        if: always()
+        env:
+          INPUT_RUNNER: luxor-ubuntu-medium-4c-8g
+          INPUT_TARGET_SHA: ${{ inputs.target_sha }}
+          INPUT_RUN_LABEL: ${{ inputs.run_label }}
+        run: |
+          cpu_model=$(awk -F': ' '/^model name/ {print $2; exit}' /proc/cpuinfo | tr -d '"')
+          printf 'LUXOR_BENCH_META={"suite":"runtime","job":"bun","runner":"%s","target_sha":"%s","run_label":"%s","cpus":%s,"cpu_model":"%s"}\n' \
+            "$INPUT_RUNNER" "$INPUT_TARGET_SHA" "$INPUT_RUN_LABEL" "$(nproc)" "$cpu_model"

@@ -18,6 +18,11 @@ on:
         required: false
         type: string
         default: ""
+      enable_nx_cache:
+        description: "Cache .nx/cache via Luxor Actions Cache (apples-to-apples with Depot Nx remote cache)"
+        required: true
+        type: boolean
+        default: true
 
 env:
   NX_VERBOSE_LOGGING: true
@@ -79,6 +84,15 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Cache Nx build outputs
+        if: inputs.enable_nx_cache == true || inputs.enable_nx_cache == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .nx/cache
+          key: ${{ runner.os }}-nx-examples-${{ inputs.target_sha }}
+          restore-keys: |
+            ${{ runner.os }}-nx-examples-
 
       - name: Configure Nx Cloud environment
         run: |
